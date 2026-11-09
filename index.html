@@ -522,7 +522,14 @@ h1 { font-family: var(--font-display); font-size: 26px; font-weight: 700; margin
   $('btn-expand').addEventListener('click', () => { expandAll(); update(root); fit(); });
   $('btn-in').addEventListener('click', () => svg.transition().duration(DUR / 1.5).call(zoom.scaleBy, 1.35));
   $('btn-out').addEventListener('click', () => svg.transition().duration(DUR / 1.5).call(zoom.scaleBy, 1 / 1.35));
-  window.addEventListener('resize', drawRuler);
+  // Пока человек сам не двигал схему, она подстраивается под размер окна.
+  let userMoved = false, resizeTimer = 0;
+  zoom.on('start.user', (e) => { if (e.sourceEvent) userMoved = true; });
+  window.addEventListener('resize', () => {
+    drawRuler();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (!userMoved && (!selected || selected === root)) fit(false); }, 150);
+  });
 
   // ---- First frame: whole tree, root's card open on wide screens ----
   // На старте видны поколения I–IV; глубже ветки свёрнуты и помечены «+N».
