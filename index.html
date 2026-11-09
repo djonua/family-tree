@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- page -->
+<title>Фамильное древо</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=PT+Sans:wght@400;700&family=PT+Serif:wght@400;700&display=swap">
+<style>
+/* Layout: one-screen app. A header band (name, counts, search, branch legend), then a pannable
+   left-to-right tree with a generation ruler on top; the person card docks right, or becomes a bottom sheet on phones. */
+:root {
+  --bg: #EDF1EC;
+  --surface: #F8FAF7;
+  --ink: #17201A;
+  --muted: #5A665D;
+  --line: #CBD3C9;
+  --accent: #2C59CF;
+  --b0: #2C59CF;   /* Ажьгери */
+  --b1: #0A7FAE;   /* Баҭаҟәа */
+  --b2: #13866F;   /* Кьаламаҭ */
+  --b3: #4A841D;   /* Аҳмаҭ */
+  --b4: #7339D3;   /* Ҳаҭажәыҟәа */
+  --shadow: 0 10px 30px rgba(23, 32, 26, .12);
+  --font-display: "PT Serif", Georgia, "Times New Roman", serif;
+  --font-ui: "PT Sans", "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111612; --surface: #19201B; --ink: #E5ECE4; --muted: #97A399; --line: #2E3931; --accent: #86A6FF;
+    --b0: #86A6FF; --b1: #52C2EC; --b2: #4FCDB1; --b3: #94CE5F; --b4: #B892FF;
+    --shadow: 0 10px 30px rgba(0, 0, 0, .45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111612; --surface: #19201B; --ink: #E5ECE4; --muted: #97A399; --line: #2E3931; --accent: #86A6FF;
+  --b0: #86A6FF; --b1: #52C2EC; --b2: #4FCDB1; --b3: #94CE5F; --b4: #B892FF;
+  --shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  color-scheme: dark;
+}
+
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--font-ui); font-size: 15px; line-height: 1.45;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.b0 { --c: var(--b0); } .b1 { --c: var(--b1); } .b2 { --c: var(--b2); }
+.b3 { --c: var(--b3); } .b4 { --c: var(--b4); } .broot { --c: var(--ink); }
+
+/* Header */
+.top {
+  background: var(--surface); border-bottom: 1px solid var(--line);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 14px 10px;
+  display: grid; gap: 10px; position: relative; z-index: 5;
+}
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; min-width: 0; }
+.brand { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; min-width: 0; margin-right: auto; }
+h1 { font-family: var(--font-display); font-size: 26px; font-weight: 700; margin: 0; letter-spacing: -.01em; text-wrap: balance; }
+.stats { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stats b { color: var(--ink); font-family: var(--font-display); }
+
+.search { position: relative; flex: 0 1 300px; min-width: 0; }
+.search input {
+  width: 100%; box-sizing: border-box; padding: 8px 12px 8px 34px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+}
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); stroke: var(--muted); fill: none; }
+.results {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+  max-height: min(60vh, 420px); overflow: auto;
+}
+.results button {
+  display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 6px;
+  padding: 7px 10px; min-width: 0;
+}
+.results button:hover, .results button.active { background: var(--bg); }
+.results .nm { font-family: var(--font-display); font-weight: 700; display: inline-flex; align-items: center; gap: 7px; }
+.results .nm::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.results .anc { display: block; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results .none { padding: 8px 10px; color: var(--muted); }
+
+.legend-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.lg-label { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); flex: none; }
+.legend { display: flex; gap: 6px; overflow-x: auto; min-width: 0; scrollbar-width: none; }
+.chip {
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px 3px 9px; background: transparent;
+}
+.chip::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+.chip:hover { border-color: var(--c); }
+.chip .n { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tools { display: flex; gap: 6px; flex: none; }
+.btn {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 4px 11px; white-space: nowrap;
+}
+.btn:hover { border-color: var(--muted); }
+.btn.sq { width: 32px; padding: 4px 0; font-size: 17px; line-height: 1.2; }
+
+/* Stage */
+.stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+#svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; display: block; }
+#svg:active { cursor: grabbing; }
+.ruler {
+  position: absolute; left: 0; right: 0; top: 0; height: 30px; pointer-events: none; z-index: 2;
+  background: linear-gradient(var(--bg) 55%, transparent);
+}
+.ruler span {
+  position: absolute; top: 7px; font-size: 12px; letter-spacing: .08em; color: var(--muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ruler span.cur { color: var(--ink); font-weight: 700; }
+.hint {
+  position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  margin: 0; font-size: 13px; color: var(--muted); pointer-events: none; max-width: 46ch;
+}
+
+.links path { fill: none; stroke: var(--c); stroke-width: 1.6; stroke-opacity: .45; }
+.links path.on { stroke-width: 3.2; stroke-opacity: 1; }
+.node { cursor: pointer; }
+.node text {
+  font-family: var(--font-display); font-size: 15px; fill: var(--ink);
+  paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round;
+}
+.node.d0 text { font-size: 20px; font-weight: 700; }
+.node.d1 text { font-size: 16px; font-weight: 700; }
+.node circle { fill: var(--bg); stroke: var(--c); stroke-width: 2; }
+.node.folded circle { fill: var(--c); }
+.node .badge { font-family: var(--font-ui); font-size: 12px; font-weight: 700; fill: var(--c); stroke-width: 3px; }
+.node.on text { font-weight: 700; }
+.node.sel circle { fill: var(--c); stroke-width: 6; stroke-opacity: .3; }
+.node.sel text:not(.badge) { fill: var(--c); }
+.node:focus { outline: none; }
+.node:focus-visible circle { stroke-width: 5; }
+
+/* Person card */
+.card {
+  position: absolute; z-index: 4; top: 40px; right: max(14px, env(safe-area-inset-right, 0px));
+  width: min(340px, calc(100% - 28px)); max-height: calc(100% - 54px); overflow: auto; box-sizing: border-box;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  padding: 18px 20px 20px; display: grid; gap: 14px;
+}
+.card .close {
+  position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 50%;
+  border: 0; background: transparent; font-size: 20px; color: var(--muted);
+}
+.card .close:hover { background: var(--bg); color: var(--ink); }
+.eyebrow { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding-right: 30px; }
+.eyebrow b { color: var(--c); }
+.card h2 { margin: -8px 0 0; font-family: var(--font-display); font-size: 30px; line-height: 1.15; color: var(--c); text-wrap: balance; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.facts div { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.card h3 { margin: 0 0 -6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
+.lineage { list-style: none; margin: 0; padding: 0 0 0 4px; display: grid; }
+.lineage li { position: relative; padding: 2px 0 2px 22px; display: flex; align-items: baseline; gap: 8px; }
+.lineage li::before {
+  content: ""; position: absolute; left: 4px; top: 0; bottom: 0; border-left: 2px solid var(--c); opacity: .35;
+}
+.lineage li:first-child::before { top: 50%; }
+.lineage li:last-child::before { bottom: 50%; }
+.lineage li::after {
+  content: ""; position: absolute; left: 0; top: calc(50% - 5px); width: 10px; height: 10px; box-sizing: border-box;
+  border-radius: 50%; border: 2px solid var(--c); background: var(--surface);
+}
+.lineage li.self::after { background: var(--c); }
+.lineage .gen { font-size: 12px; color: var(--muted); width: 2.6em; flex: none; font-variant-numeric: tabular-nums; }
+.lineage button, .kids button {
+  border: 0; background: none; padding: 0; font-family: var(--font-display); text-align: left;
+  text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px;
+}
+.lineage button:hover, .kids button:hover { text-decoration-color: var(--c); }
+.lineage li.self span.nm { font-family: var(--font-display); font-weight: 700; }
+.kids { display: flex; flex-wrap: wrap; gap: 6px; }
+.kids button { text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; }
+.kids button:hover { border-color: var(--c); }
+.kids .n { color: var(--muted); font-family: var(--font-ui); font-size: 12px; margin-left: 4px; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 640px) {
+  h1 { font-size: 22px; }
+  .search { flex-basis: 100%; }
+  .hint { display: none; }
+  .card {
+    top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 55%;
+    border-radius: 14px 14px 0 0; border-bottom: 0;
+    padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .card h2 { font-size: 26px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<header class="top">
+  <div class="row">
+    <div class="brand">
+      <h1>Фамильное древо</h1>
+      <p class="stats" id="stats">Загружаю данные…</p>
+    </div>
+    <div class="search">
+      <label for="q" class="sr">Найти человека по имени</label>
+      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5.2" stroke-width="1.8"/><path d="M11 11l3.6 3.6" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder="Найти по имени" autocomplete="off" spellcheck="false">
+      <ul id="results" class="results" hidden></ul>
+    </div>
+  </div>
+  <div class="row">
+    <div class="legend-wrap">
+      <span class="lg-label">Ветви</span>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="tools">
+      <button class="btn" id="btn-fit" type="button">Всё дерево</button>
+      <button class="btn wide" id="btn-expand" type="button">Развернуть всё</button>
+      <button class="btn sq" id="btn-in" type="button" aria-label="Приблизить">+</button>
+      <button class="btn sq" id="btn-out" type="button" aria-label="Отдалить">−</button>
+    </div>
+  </div>
+</header>
+
+<main class="stage" id="stage">
+  <div class="ruler" id="ruler" aria-hidden="true"></div>
+  <svg id="svg" role="img" aria-label="Схема фамильного древа"></svg>
+  <p class="hint">Перетаскивайте схему, колесо мыши меняет масштаб. Нажмите на имя, чтобы открыть карточку; на кружок, чтобы свернуть или развернуть ветку. «+N» показывает, сколько потомков скрыто.</p>
+  <aside class="card" id="card" hidden aria-live="polite"></aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="family-data.js"></script>
+<script>
+(async function () {
+  const DATA = window.FAMILY_TREE;
+  const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI'];
+  const DY = 30;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DUR = reduceMotion ? 0 : 380;
+  let dur = 0; // первый кадр рисуется сразу, анимация включается после него
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // Абхазские буквы сводятся к русским, чтобы «Батака» находило «Баҭаҟәа».
+  const FOLD = { 'ҭ':'т','ҳ':'х','ҟ':'к','ҵ':'ц','ҷ':'ч','ҽ':'ч','ҿ':'ч','ҕ':'г','ӷ':'г','ԥ':'п','ҧ':'п','ҙ':'з','ҫ':'с','ӡ':'з','ҩ':'у','ә':'','ь':'','ъ':'','ё':'е','џ':'дж' };
+  const fold = (s) => s.toLowerCase().replace(/[ҭҳҟҵҷҽҿҕӷԥҧҙҫӡҩәьъёџ]/g, (c) => FOLD[c]);
+
+  // ---- Data ----
+  const root = d3.hierarchy(DATA);
+  let uid = 0;
+  root.each((d) => {
+    d.id = uid++;
+    d.allKids = d.children ? d.children.slice() : [];
+    d.count = d.descendants().length - 1;
+    d.key = fold(d.data.name);
+  });
+  const branches = root.allKids;
+  root.eachBefore((d) => {
+    d.branch = d.depth === 0 ? -1 : d.depth === 1 ? branches.indexOf(d) : d.parent.branch;
+    d.cls = d.branch < 0 ? 'broot' : 'b' + (d.branch % 5);
+  });
+  const all = root.descendants();
+  const byId = new Map(all.map((d) => [d.id, d]));
+  const maxDepth = d3.max(all, (d) => d.depth);
+
+  $('stats').innerHTML = `${all.length} человек · ${maxDepth + 1} поколений · род от <b>${esc(root.data.name)}</b>`;
+
+  // ---- Measure labels once fonts are in ----
+  const fontFor = (d) => d.depth === 0 ? "700 20px 'PT Serif'" : d.depth === 1 ? "700 16px 'PT Serif'" : "400 15px 'PT Serif'";
+  try {
+    await Promise.race([
+      Promise.all(["700 20px 'PT Serif'", "700 16px 'PT Serif'", "400 15px 'PT Serif'"].map((f) => document.fonts.load(f, 'АҳҭҟәЏь'))),
+      new Promise((r) => setTimeout(r, 2500))
+    ]);
+  } catch (e) { /* fallback fonts are fine */ }
+  const ctx = document.createElement('canvas').getContext('2d');
+  all.forEach((d) => {
+    ctx.font = fontFor(d) + ", Georgia, serif";
+    d.w = Math.ceil(ctx.measureText(d.data.name).width * 1.06); // запас на жирное начертание
+    d.lx = d.depth === 0 ? 13 : 10;
+  });
+  const DX = Math.max(150, d3.max(all, (d) => d.lx + d.w) + 46);
+
+  // ---- SVG scaffolding ----
+  const svg = d3.select('#svg');
+  const gZoom = svg.append('g');
+  const gLinks = gZoom.append('g').attr('class', 'links');
+  const gNodes = gZoom.append('g').attr('class', 'nodes');
+  const layout = d3.tree().nodeSize([DY, DX]).separation((a, b) => (a.parent === b.parent ? 1 : 1.3));
+  let T = d3.zoomIdentity;
+  const zoom = d3.zoom().scaleExtent([0.12, 2.5]).on('zoom', (e) => {
+    T = e.transform; gZoom.attr('transform', T); drawRuler();
+  });
+  svg.call(zoom).on('dblclick.zoom', null);
+
+  let selected = null;
+  let onPath = new Set();
+
+  const linkD = (s, t) => {
+    const sx = s.y + s.lx + s.w + 8, sy = s.x, tx = t.y - 7, ty = t.x, mx = sx + (tx - sx) * 0.55;
+    return `M${sx},${sy}C${mx},${sy} ${mx},${ty} ${tx},${ty}`;
+  };
+
+  function update(source) {
+    layout(root);
+    const nodes = root.descendants();
+    const links = root.links();
+    const sx0 = source.x0 ?? source.x, sy0 = source.y0 ?? source.y;
+    const tr = svg.transition().duration(dur);
+
+    const node = gNodes.selectAll('g.node').data(nodes, (d) => d.id);
+    const enter = node.enter().append('g')
+      .attr('class', (d) => `node ${d.cls} d${Math.min(d.depth, 2)}`)
+      .attr('tabindex', 0)
+      .attr('role', 'button')
+      .attr('aria-label', (d) => d.data.name)
+      .attr('transform', `translate(${sy0},${sx0})`)
+      .attr('opacity', 0)
+      .on('click', (e, d) => select(d, false))
+      .on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(d, true); } });
+    enter.append('circle')
+      .attr('r', (d) => (d.depth === 0 ? 7 : 5))
+      .on('click', (e, d) => {
+        e.stopPropagation();
+        if (d.allKids.length) { toggle(d); update(d); }
+        select(d, false);
+      });
+    enter.append('text').attr('x', (d) => d.lx).attr('dy', '0.34em').text((d) => d.data.name);
+    enter.append('text').attr('class', 'badge').attr('x', (d) => d.lx + d.w + 6).attr('dy', '0.34em');
+
+    const merged = enter.merge(node);
+    merged
+      .classed('folded', (d) => !!d._children)
+      .classed('on', (d) => onPath.has(d))
+      .classed('sel', (d) => d === selected);
+    merged.select('.badge').text((d) => (d._children ? '+' + d.count : ''));
+    merged.transition(tr).attr('transform', (d) => `translate(${d.y},${d.x})`).attr('opacity', 1);
+    node.exit().transition(tr).attr('transform', `translate(${source.y},${source.x})`).attr('opacity', 0).remove();
+
+    const link = gLinks.selectAll('path').data(links, (l) => l.target.id);
+    const lEnter = link.enter().append('path')
+      .attr('class', (l) => l.target.cls)
+      .attr('d', () => { const o = { x: sx0, y: sy0, lx: 0, w: 0 }; return linkD(o, o); });
+    const lMerged = lEnter.merge(link);
+    lMerged.classed('on', (l) => onPath.has(l.target));
+    lMerged.transition(tr).attr('d', (l) => linkD(l.source, l.target));
+    link.exit().transition(tr).attr('d', () => { const o = { x: source.x, y: source.y, lx: 0, w: 0 }; return linkD(o, o); }).remove();
+    lMerged.filter('.on').raise();
+
+    nodes.forEach((d) => { d.x0 = d.x; d.y0 = d.y; });
+  }
+
+  function toggle(d) {
+    if (d.children) { d._children = d.children; d.children = null; }
+    else if (d._children) { d.children = d._children; d._children = null; }
+  }
+  function reveal(d) {
+    let changed = false;
+    d.ancestors().slice(1).forEach((a) => { if (a._children) { a.children = a._children; a._children = null; changed = true; } });
+    return changed;
+  }
+  function expandAll() {
+    all.forEach((d) => { if (d.allKids.length) { d.children = d.allKids; d._children = null; } });
+  }
+
+  // ---- View ----
+  const stage = $('stage');
+  const cardEl = $('card');
+  const isPhone = () => stage.clientWidth <= 640;
+
+  function bounds() {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    root.each((d) => {
+      x0 = Math.min(x0, d.x); x1 = Math.max(x1, d.x);
+      y0 = Math.min(y0, d.y); y1 = Math.max(y1, d.y + d.lx + d.w + 40);
+    });
+    return { x0, x1, y0, y1 };
+  }
+  function fit(animate = true) {
+    layout(root);
+    const b = bounds();
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const k = Math.min(1.1, (W - 40) / (b.y1 - b.y0 + 40), (H - 60) / (b.x1 - b.x0 + 40));
+    const t = d3.zoomIdentity.translate((W - (b.y1 - b.y0) * k) / 2 - b.y0 * k, 34 + (H - 34 - (b.x1 - b.x0) * k) / 2 - b.x0 * k).scale(k);
+    (animate ? svg.transition().duration(DUR * 1.5) : svg).call(zoom.transform, t);
+  }
+  function centerOn(d, minK = 0.85) {
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const k = Math.max(T.k, minK);
+    const cardW = !cardEl.hidden && !isPhone() ? cardEl.offsetWidth + 20 : 0;
+    const cardH = !cardEl.hidden && isPhone() ? cardEl.offsetHeight : 0;
+    const cx = (W - cardW) / 2, cy = 30 + (H - 30 - cardH) / 2;
+    const t = d3.zoomIdentity.translate(cx - (d.y + (d.lx + d.w) / 2) * k, cy - d.x * k).scale(k);
+    svg.transition().duration(DUR * 1.6).call(zoom.transform, t);
+  }
+
+  const ruler = $('ruler');
+  for (let i = 0; i <= maxDepth; i++) {
+    const s = document.createElement('span');
+    s.textContent = ROMAN[i] + (i === 0 ? ' поколение' : '');
+    ruler.appendChild(s);
+  }
+  function drawRuler() {
+    const W = stage.clientWidth;
+    [...ruler.children].forEach((s, i) => {
+      const x = T.x + i * DX * T.k - 4;
+      s.style.transform = `translateX(${x}px)`;
+      s.style.visibility = x < -60 || x > W ? 'hidden' : 'visible';
+      s.classList.toggle('cur', !!selected && selected.depth === i);
+    });
+  }
+
+  // ---- Card ----
+  function select(d, center = true) {
+    selected = d;
+    onPath = new Set(d.ancestors());
+    const changed = reveal(d);
+    update(changed ? d.ancestors()[d.ancestors().length - 1] : d);
+    renderCard(d);
+    drawRuler();
+    if (center || changed) centerOn(d);
+  }
+  function deselect() {
+    selected = null; onPath = new Set();
+    cardEl.hidden = true;
+    update(root); drawRuler();
+  }
+
+  function renderCard(d) {
+    const branchNode = d.depth >= 1 ? branches[d.branch] : null;
+    const line = d.ancestors().reverse();
+    const kids = d.allKids;
+    cardEl.className = 'card ' + d.cls;
+    cardEl.innerHTML = `
+      <button class="close" type="button" data-act="close" aria-label="Закрыть карточку">×</button>
+      <p class="eyebrow">${ROMAN[d.depth]} поколение · ${branchNode ? 'ветвь <b>' + esc(branchNode.data.name) + '</b>' : 'родоначальник'}</p>
+      <h2>${esc(d.data.name)}</h2>
+      <dl class="facts">
+        <div><dt>Поколение</dt><dd>${d.depth + 1}</dd></div>
+        <div><dt>Детей</dt><dd>${kids.length}</dd></div>
+        <div><dt>Потомков</dt><dd>${d.count}</dd></div>
+      </dl>
+      ${d.depth ? `<h3>Линия от ${esc(root.data.name)}</h3>
+      <ol class="lineage">${line.map((a) => a === d
+        ? `<li class="self"><span class="gen">${ROMAN[a.depth]}</span><span class="nm">${esc(a.data.name)}</span></li>`
+        : `<li><span class="gen">${ROMAN[a.depth]}</span><button type="button" data-id="${a.id}">${esc(a.data.name)}</button></li>`).join('')}</ol>` : ''}
+      ${kids.length ? `<h3>Дети</h3>
+      <div class="kids">${kids.map((k) => `<button type="button" data-id="${k.id}">${esc(k.data.name)}${k.count ? `<span class="n">+${k.count}</span>` : ''}</button>`).join('')}</div>
+      <div class="card-actions"><button class="btn" type="button" data-act="toggle">${d.children ? 'Свернуть ветку' : 'Развернуть ветку'}</button></div>` : ''}
+    `;
+    cardEl.hidden = false;
+  }
+  cardEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.id) select(byId.get(+b.dataset.id));
+    else if (b.dataset.act === 'close') deselect();
+    else if (b.dataset.act === 'toggle' && selected) { toggle(selected); update(selected); renderCard(selected); }
+  });
+
+  // ---- Legend ----
+  $('legend').innerHTML = branches.map((b) =>
+    `<button class="chip ${b.cls}" type="button" data-id="${b.id}">${esc(b.data.name)} <span class="n">${b.count + 1}</span></button>`).join('');
+  $('legend').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-id]');
+    if (b) select(byId.get(+b.dataset.id));
+  });
+
+  // ---- Search ----
+  const q = $('q'), results = $('results');
+  let hits = [], active = 0;
+  function renderResults() {
+    const s = fold(q.value.trim());
+    if (!s) { results.hidden = true; return; }
+    hits = all.filter((d) => d.key.includes(s))
+      .sort((a, b) => (b.key.startsWith(s) - a.key.startsWith(s)) || a.depth - b.depth)
+      .slice(0, 30);
+    active = 0;
+    results.innerHTML = hits.length
+      ? hits.map((d, i) => {
+          const anc = d.ancestors().slice(1, 4).map((a) => a.data.name).join(' ← ');
+          return `<li><button type="button" class="${d.cls}${i === 0 ? ' active' : ''}" data-id="${d.id}">
+            <span class="nm">${esc(d.data.name)}</span>
+            <span class="anc">${ROMAN[d.depth]} пок.${anc ? ' · ← ' + esc(anc) : ''}</span></button></li>`;
+        }).join('')
+      : `<li class="none">Никого с таким именем</li>`;
+    results.hidden = false;
+  }
+  function pick(d) { results.hidden = true; q.value = d.data.name; q.blur(); select(d); }
+  q.addEventListener('input', renderResults);
+  q.addEventListener('focus', () => { if (q.value.trim()) renderResults(); });
+  q.addEventListener('keydown', (e) => {
+    if (results.hidden || !hits.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length;
+      [...results.querySelectorAll('button')].forEach((b, i) => b.classList.toggle('active', i === active));
+      results.querySelectorAll('button')[active].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') { e.preventDefault(); pick(hits[active]); }
+    else if (e.key === 'Escape') { results.hidden = true; }
+  });
+  results.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-id]');
+    if (b) pick(byId.get(+b.dataset.id));
+  });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.search')) results.hidden = true; });
+
+  // ---- Toolbar ----
+  $('btn-fit').addEventListener('click', () => fit());
+  $('btn-expand').addEventListener('click', () => { expandAll(); update(root); fit(); });
+  $('btn-in').addEventListener('click', () => svg.transition().duration(DUR / 1.5).call(zoom.scaleBy, 1.35));
+  $('btn-out').addEventListener('click', () => svg.transition().duration(DUR / 1.5).call(zoom.scaleBy, 1 / 1.35));
+  window.addEventListener('resize', drawRuler);
+
+  // ---- First frame: whole tree, root's card open on wide screens ----
+  // На старте видны поколения I–IV; глубже ветки свёрнуты и помечены «+N».
+  all.forEach((d) => { if (d.depth === 3 && d.children) { d._children = d.children; d.children = null; } });
+  update(root);
+  {
+    // Если всё дерево влезает только мелко, начинаем с корня и первых поколений в читаемом масштабе.
+    const b = bounds(), W = stage.clientWidth, H = stage.clientHeight;
+    const kFit = Math.min((W - 40) / (b.y1 - b.y0 + 40), (H - 60) / (b.x1 - b.x0 + 40));
+    if (kFit >= 0.45) fit(false);
+    else svg.call(zoom.transform, d3.zoomIdentity.translate(Math.max(24, W * 0.04), 30 + (H - 30) / 2 - root.x * 0.7).scale(0.7));
+  }
+  if (!isPhone()) { selected = root; onPath = new Set([root]); renderCard(root); update(root); drawRuler(); }
+  dur = DUR;
+})();
+</script>
