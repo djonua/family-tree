@@ -415,10 +415,15 @@ window.FAMILY_TREE = {
              "name": "Шьали",
              "children": [
               {
-               "name": "Рашиҭ"
-              },
-              {
-               "name": "Аинар"
+               "name": "Ахра",
+               "children": [
+                {
+                 "name": "Рашиҭ"
+                },
+                {
+                 "name": "Аинар"
+                }
+               ]
               }
              ]
             },
