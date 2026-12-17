@@ -1100,10 +1100,12 @@ window.FAMILY_TREE = {
            "name": "Пиотр",
            "children": [
             {
-             "name": "Асҭамыр"
-            },
-            {
-             "name": "Алхас"
+             "name": "Асҭамыр",
+             "children": [
+              {
+               "name": "Алхас"
+              }
+             ]
             }
            ]
           }
