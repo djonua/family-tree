@@ -240,9 +240,22 @@ h1 { font-family: var(--font-display); font-size: 26px; font-weight: 700; margin
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="family-data.js"></script>
+<script>
+  // Данные грузятся в обход кэша, чтобы правки дерева были видны сразу.
+  window.FAMILY_READY = new Promise((resolve) => {
+    const load = (src, fallback) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => (fallback ? load(fallback) : resolve());
+      document.head.appendChild(s);
+    };
+    load('family-data.js?v=' + Date.now(), 'family-data.js');
+  });
+</script>
 <script>
 (async function () {
+  await window.FAMILY_READY;
   const DATA = window.FAMILY_TREE;
   const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI'];
   const DY = 30;

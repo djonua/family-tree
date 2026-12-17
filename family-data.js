@@ -638,10 +638,12 @@ window.FAMILY_TREE = {
              "name": "Виктор",
              "children": [
               {
-               "name": "Нарсоу"
-              },
-              {
-               "name": "Данил"
+               "name": "Нарсоу",
+               "children": [
+                {
+                 "name": "Данил"
+                }
+               ]
               }
              ]
             },
